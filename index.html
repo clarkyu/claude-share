@@ -1,0 +1,791 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>用 Claude 把想法变成产品 · Chat / Cowork / Code 实战分享</title>
+<style>
+  :root{
+    --paper:#F6F1E7; --paper-2:#FBF8F1; --ink:#1c1a17; --ink-soft:#43403a;
+    --muted:#8c857a; --line:rgba(28,26,23,.12); --line-strong:rgba(28,26,23,.2);
+    --coral:#cc785c; --coral-deep:#b15a40; --coral-soft:#ecc7b7;
+    --slate:#3f5163; --green:#3c7a59; --amber:#a9791f; --red:#b0463b;
+    --dark:#1d1814; --dark-2:#272019; --dark-card:rgba(255,255,255,.06);
+    --radius:18px; --radius-sm:11px; --shadow:0 14px 44px rgba(28,26,23,.13);
+    --maxw:1140px;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans SC","Source Han Sans SC",system-ui,sans-serif;
+    --mono:"SF Mono","JetBrains Mono",Menlo,Consolas,"Courier New",monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    font-family:var(--sans); color:var(--ink); background:var(--paper);
+    overflow:hidden; line-height:1.6; -webkit-font-smoothing:antialiased;
+    text-rendering:optimizeLegibility;
+  }
+
+  /* ---------- progress + controls ---------- */
+  #bar-wrap{position:fixed;top:0;left:0;right:0;height:4px;background:rgba(28,26,23,.07);z-index:50}
+  #bar{height:100%;width:0;background:linear-gradient(90deg,var(--coral),var(--coral-deep));transition:width .45s cubic-bezier(.4,0,.2,1)}
+  #ctrl{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:50;
+    display:flex;align-items:center;gap:14px;
+    background:rgba(251,248,241,.82);backdrop-filter:blur(10px);
+    border:1px solid var(--line);border-radius:999px;padding:7px 12px;box-shadow:var(--shadow)}
+  #ctrl button{font-family:var(--sans);cursor:pointer;border:none;background:transparent;color:var(--ink-soft);
+    width:34px;height:34px;border-radius:50%;font-size:17px;display:grid;place-items:center;transition:.18s}
+  #ctrl button:hover{background:var(--coral);color:#fff}
+  #counter{font-variant-numeric:tabular-nums;font-size:13.5px;color:var(--ink-soft);min-width:54px;text-align:center;letter-spacing:.04em}
+  #counter b{color:var(--coral-deep)}
+  .hint{position:fixed;bottom:22px;right:22px;z-index:49;font-size:12px;color:var(--muted);
+    background:rgba(251,248,241,.7);border:1px solid var(--line);border-radius:999px;padding:5px 13px;
+    transition:opacity .5s;backdrop-filter:blur(6px)}
+  .hint.fade{opacity:0;pointer-events:none}
+  .brandmark{position:fixed;top:16px;left:22px;z-index:49;font-size:12.5px;letter-spacing:.06em;color:var(--muted);font-weight:600}
+  .brandmark b{color:var(--coral-deep)}
+
+  /* ---------- deck / slides ---------- */
+  .deck{position:fixed;inset:0}
+  .slide{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;
+    padding:64px 56px 78px;opacity:0;visibility:hidden;transform:translateY(16px);
+    transition:opacity .45s ease,transform .45s ease,visibility .45s;overflow:auto}
+  .slide.active{opacity:1;visibility:visible;transform:none;z-index:2}
+  .inner{width:100%;max-width:var(--maxw);margin:0 auto}
+
+  .kicker{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:700;letter-spacing:.12em;
+    text-transform:uppercase;color:var(--coral-deep);margin-bottom:18px}
+  .kicker::before{content:"";width:26px;height:2px;background:var(--coral);border-radius:2px}
+  h1{font-size:clamp(30px,4.4vw,52px);line-height:1.16;font-weight:800;letter-spacing:-.01em;margin-bottom:18px}
+  h2{font-size:clamp(25px,3.3vw,40px);line-height:1.2;font-weight:800;letter-spacing:-.01em;margin-bottom:20px}
+  h3{font-size:19px;font-weight:700;margin-bottom:8px}
+  p.lead{font-size:clamp(17px,1.9vw,22px);color:var(--ink-soft);max-width:60ch}
+  .muted{color:var(--muted)}
+  .em{color:var(--coral-deep);font-weight:700}
+  strong{font-weight:700}
+  ul{list-style:none}
+  li{position:relative;padding-left:24px;margin:11px 0;font-size:16.5px;color:var(--ink-soft)}
+  li::before{content:"";position:absolute;left:4px;top:11px;width:7px;height:7px;border-radius:2px;
+    background:var(--coral);transform:rotate(45deg)}
+  li b,li strong{color:var(--ink)}
+
+  /* dark slides */
+  .slide.dark{background:radial-gradient(1200px 700px at 78% 12%,#33271f 0,var(--dark) 60%);color:#f1e9dc}
+  .slide.dark h1,.slide.dark h2{color:#fbf4e8}
+  .slide.dark p.lead{color:#d8ccbb}
+  .slide.dark .muted{color:#a99c8a}
+  .slide.dark .kicker{color:var(--coral-soft)}
+  .slide.dark .em{color:var(--coral-soft)}
+  .slide.dark li{color:#d8ccbb} .slide.dark li b{color:#fbf4e8}
+
+  /* ---------- components ---------- */
+  .grid{display:grid;gap:18px;margin-top:26px}
+  .g2{grid-template-columns:repeat(2,1fr)} .g3{grid-template-columns:repeat(3,1fr)}
+  .card{background:var(--paper-2);border:1px solid var(--line);border-radius:var(--radius);
+    padding:22px 22px 20px;box-shadow:0 3px 14px rgba(28,26,23,.05)}
+  .card .tag{font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--coral-deep)}
+  .card h3{margin-top:7px}
+  .card p{font-size:15px;color:var(--ink-soft)}
+  .card.accent{border-color:var(--coral-soft);background:linear-gradient(180deg,#fdf3ec,#fbf8f1)}
+  .slide.dark .card{background:var(--dark-card);border-color:rgba(255,255,255,.12)}
+  .slide.dark .card p{color:#cdbfae} .slide.dark .card .tag{color:var(--coral-soft)}
+
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:20px;margin-top:34px}
+  .stat .n{font-size:clamp(38px,6vw,68px);font-weight:800;line-height:1;letter-spacing:-.02em;color:var(--coral-deep)}
+  .stat .l{font-size:14.5px;color:var(--ink-soft);margin-top:10px}
+  .slide.dark .stat .n{color:var(--coral-soft)} .slide.dark .stat .l{color:#cdbfae}
+
+  table.cmp{width:100%;border-collapse:collapse;margin-top:24px;font-size:14.5px}
+  table.cmp th,table.cmp td{text-align:left;padding:12px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+  table.cmp thead th{font-size:12.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);font-weight:700;border-bottom:2px solid var(--line-strong)}
+  table.cmp tbody th{font-weight:700;color:var(--ink);white-space:nowrap}
+  table.cmp .c-chat{color:var(--slate);font-weight:600}
+  table.cmp .c-cowork{color:var(--green);font-weight:600}
+  table.cmp .c-code{color:var(--coral-deep);font-weight:600}
+  table.cmp tbody tr:hover{background:rgba(204,120,92,.05)}
+
+  .callout{border-left:4px solid var(--coral);background:rgba(204,120,92,.07);
+    border-radius:0 var(--radius-sm) var(--radius-sm) 0;padding:16px 20px;margin-top:22px;font-size:16px;color:var(--ink-soft)}
+  .callout.warn{border-color:var(--amber);background:rgba(169,121,31,.09)}
+  .callout.danger{border-color:var(--red);background:rgba(176,70,59,.08)}
+  .callout.good{border-color:var(--green);background:rgba(60,122,89,.09)}
+  .callout b{color:var(--ink)}
+  .slide.dark .callout{background:rgba(204,120,92,.14);color:#e8dccb} .slide.dark .callout b{color:#fff}
+
+  pre.code{font-family:var(--mono);font-size:13.5px;line-height:1.65;background:var(--dark);color:#e7dccb;
+    border-radius:var(--radius-sm);padding:18px 20px;margin-top:20px;overflow:auto;white-space:pre;border:1px solid rgba(255,255,255,.08)}
+  pre.code .c{color:#9b8c78} pre.code .k{color:var(--coral-soft)} pre.code .g{color:#8fb89a}
+
+  .chips{display:flex;flex-wrap:wrap;gap:9px;margin-top:18px}
+  .chip{font-size:13.5px;font-weight:600;color:var(--ink-soft);background:var(--paper-2);
+    border:1px solid var(--line);border-radius:999px;padding:6px 14px}
+  .chip.on{background:var(--coral);color:#fff;border-color:var(--coral)}
+  .slide.dark .chip{background:var(--dark-card);border-color:rgba(255,255,255,.12);color:#d8ccbb}
+
+  /* spectrum */
+  .spectrum{display:flex;align-items:stretch;gap:0;margin-top:34px}
+  .sp{flex:1;text-align:center;padding:26px 18px;border:1px solid var(--line);background:var(--paper-2);position:relative}
+  .sp:first-child{border-radius:var(--radius) 0 0 var(--radius)}
+  .sp:last-child{border-radius:0 var(--radius) var(--radius) 0}
+  .sp .ic{font-size:30px} .sp h3{margin-top:10px;font-size:20px}
+  .sp .role{font-size:13px;color:var(--muted);margin-top:3px}
+  .sp p{font-size:14px;color:var(--ink-soft);margin-top:11px}
+  .sp.chat{border-top:4px solid var(--slate)}
+  .sp.cowork{border-top:4px solid var(--green)}
+  .sp.code{border-top:4px solid var(--coral)}
+  .sp .arrow{position:absolute;right:-13px;top:50%;transform:translateY(-50%);z-index:3;
+    width:26px;height:26px;border-radius:50%;background:var(--coral);color:#fff;display:grid;place-items:center;font-size:14px;box-shadow:var(--shadow)}
+  .spbar{margin-top:14px;height:9px;border-radius:999px;
+    background:linear-gradient(90deg,var(--slate),var(--green),var(--coral));position:relative}
+  .spbar .lbl{position:absolute;top:14px;font-size:12px;color:var(--muted)}
+
+  /* timeline */
+  .tl{margin-top:22px;border-left:2px solid var(--coral-soft);padding-left:0}
+  .tl li{padding:9px 0 9px 26px;margin:0;font-size:15.5px}
+  .tl li::before{left:-7px;top:17px;width:11px;height:11px;border-radius:50%;background:var(--coral);transform:none;box-shadow:0 0 0 4px var(--paper)}
+  .tl li .ph{font-weight:800;color:var(--ink);margin-right:8px}
+  .tl li .dt{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .slide.dark .tl li::before{box-shadow:0 0 0 4px var(--dark)}
+
+  .flow{font-family:var(--mono);font-size:13px;line-height:1.7;color:var(--ink-soft);background:var(--paper-2);
+    border:1px solid var(--line);border-radius:var(--radius-sm);padding:18px;margin-top:20px;white-space:pre;overflow:auto}
+
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:30px;margin-top:26px;align-items:start}
+  .label{display:inline-block;font-size:12px;font-weight:800;letter-spacing:.06em;padding:3px 10px;border-radius:999px;
+    background:var(--coral);color:#fff;margin-bottom:10px}
+  .label.s{background:var(--slate)} .label.g{background:var(--green)}
+
+  .big-num{font-size:15px;color:var(--muted);font-weight:800;margin-right:6px}
+
+  /* notes */
+  #notes{position:fixed;left:0;right:0;bottom:0;z-index:60;background:#1d1814;color:#e7dccb;
+    border-top:3px solid var(--coral);padding:18px 30px 22px;font-size:15px;line-height:1.7;
+    max-height:42vh;overflow:auto;transform:translateY(105%);transition:transform .35s ease;box-shadow:0 -10px 40px rgba(0,0,0,.3)}
+  body.notes #notes{transform:none}
+  #notes .nh{font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--coral-soft);font-weight:700;margin-bottom:7px}
+  #notes b{color:#fff}
+
+  /* TOC */
+  #toc{position:fixed;inset:0;z-index:70;background:rgba(29,24,20,.97);color:#f1e9dc;padding:54px 50px;
+    overflow:auto;display:none}
+  #toc.show{display:block}
+  #toc h2{color:#fbf4e8;margin-bottom:26px}
+  #toc .grid{grid-template-columns:repeat(3,1fr);gap:12px;margin:0}
+  #toc button{text-align:left;font-family:var(--sans);cursor:pointer;background:var(--dark-card);
+    border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:13px 15px;color:#e7dccb;transition:.15s;font-size:14.5px}
+  #toc button:hover{background:var(--coral);color:#fff;border-color:var(--coral)}
+  #toc button .tn{font-variant-numeric:tabular-nums;color:var(--coral-soft);font-weight:800;margin-right:9px}
+  #toc button:hover .tn{color:#fff}
+  #toc .close{position:absolute;top:24px;right:30px;background:transparent;border:1px solid rgba(255,255,255,.25);
+    width:40px;height:40px;border-radius:50%;font-size:18px}
+
+  /* responsive */
+  @media (max-width:880px){
+    .slide{padding:54px 26px 86px}
+    .g2,.g3,#toc .grid{grid-template-columns:1fr}
+    .stats{grid-template-columns:repeat(2,1fr);gap:24px}
+    .spectrum{flex-direction:column} .sp{border-radius:var(--radius)!important}
+    .sp .arrow{right:50%;top:auto;bottom:-13px;transform:translateX(50%) rotate(90deg)}
+    .two{grid-template-columns:1fr}
+    table.cmp{font-size:12.5px} table.cmp th,table.cmp td{padding:8px 7px}
+    .brandmark{display:none}
+  }
+
+  /* print -> PDF: every slide on its own page */
+  @media print{
+    html,body{height:auto;overflow:visible;background:#fff}
+    #bar-wrap,#ctrl,.hint,.brandmark,#notes,#toc{display:none!important}
+    .deck{position:static}
+    .slide{position:relative;inset:auto;opacity:1!important;visibility:visible!important;transform:none!important;
+      page-break-after:always;break-after:page;min-height:100vh;border-bottom:1px solid #eee}
+    .slide.dark{background:var(--dark)!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  }
+</style>
+</head>
+<body>
+<div id="bar-wrap"><div id="bar"></div></div>
+<div class="brandmark">Claude · <b>Chat / Cowork / Code</b></div>
+
+<div class="deck" id="deck">
+
+  <!-- 1 · TITLE -->
+  <section class="slide dark active" data-title="封面">
+    <div class="inner">
+      <div class="kicker">实战分享 · 2026-06</div>
+      <h1>用 Claude 把想法<br>变成产品</h1>
+      <p class="lead"><span class="em">Chat</span> 帮你想 · <span class="em">Cowork</span> 帮你干 · <span class="em">Code</span> 帮你做出来。<br>
+      以一个真实项目「你好！作业」的 6 天历史为线索。</p>
+      <div class="chips">
+        <span class="chip on">Claude Chat</span>
+        <span class="chip on">Claude Cowork</span>
+        <span class="chip on">Claude Code</span>
+      </div>
+    </div>
+    <aside class="notes"><div class="nh">演讲备注</div>开场一句话：今天不讲"AI 多神奇"，讲"怎么把 Claude 真正用进日常工作"。全程用我们自己这些天做的真实项目当案例，每条方法都有出处。按 <b>→</b> 翻页，<b>N</b> 开关备注，<b>O</b> 看目录。</aside>
+  </section>
+
+  <!-- 2 · HOOK / STATS -->
+  <section class="slide" data-title="一个真实的故事">
+    <div class="inner">
+      <div class="kicker">先看证据</div>
+      <h2>6 天，两个仓库，一个完整产品</h2>
+      <p class="lead">「你好！作业」—— 一个多租户、三语、AI 评阅、防作弊的手机端教育平台，<br>几乎全程由 Claude 落地。</p>
+      <div class="stats">
+        <div class="stat"><div class="n">227</div><div class="l">个 Pull Request<br>（v1 · 4 天主体 + 一轮加固）</div></div>
+        <div class="stat"><div class="n">60+</div><div class="l">单日峰值 PR 数<br>小而聚焦、可回滚</div></div>
+        <div class="stat"><div class="n">337</div><div class="l">个自动化测试<br>（迁移前夕达 347）</div></div>
+        <div class="stat"><div class="n">2 天</div><div class="l">完成 v2 架构迁移<br>换数据库 + 换运行时</div></div>
+      </div>
+      <div class="callout"><b>这不是玩具。</b>它有真实用户、多租户授权、AI 评阅、三语 UI、防作弊、运维手册与三层 E2E 测试 —— 而速度来自 Claude，<b>不塌</b>来自纪律。今天就拆这两件事。</div>
+    </div>
+    <aside class="notes"><div class="nh">演讲备注</div>强调数字的真实性：都能在 <b>docs/PR-OVERVIEW.md</b> 和 git log 里查到。227 个 PR、单日 60+，不是靠"一次生成一大坨"，而是"小步快跑 + 人工把关"。先把这个钩子立住，后面所有方法都围绕"既快又不塌"。</aside>
+  </section>
+
+  <!-- 3 · AGENDA -->
+  <section class="slide" data-title="今天讲什么">
+    <div class="inner">
+      <div class="kicker">提纲</div>
+      <h2>今天讲什么</h2>
+      <div class="grid g3">
+        <div class="card"><div class="tag">一</div><h3>三个 Claude</h3><p>Chat / Cowork / Code 是一条协作光谱，怎么分、怎么选。</p></div>
+        <div class="card"><div class="tag">二 · 三 · 四</div><h3>各自深入</h3><p>每个产品能做什么、在本项目里扮演了什么角色、实战技巧。</p></div>
+        <div class="card"><div class="tag">五</div><h3>五条工程纪律</h3><p>文档先行 · 小步快跑 · Skill 固化 · 测试红线 · 对抗复审。</p></div>
+        <div class="card"><div class="tag">惊险</div><h3>三个翻车瞬间</h3><p>AI 也会错 —— 看纪律如何兜底。</p></div>
+        <div class="card"><div class="tag">六</div><h3>协作范式</h3><p>可复制的"人 + Claude"工作流。</p></div>
+        <div class="card accent"><div class="tag">收尾</div><h3>按角色上手</h3><p>产品 / 业务 / 不写代码的同事 / 开发者，分别怎么开始。</p></div>
+      </div>
+    </div>
+    <aside class="notes"><div class="nh">演讲备注</div>给听众一个地图。强调后半段的"五条纪律"和"翻车瞬间"是干货，前面的产品介绍是为了让大家知道"哪件事该用哪个 Claude"。</aside>
+  </section>
+
+  <!-- 4 · SECTION 1 -->
+  <section class="slide dark" data-title="第一部分 · 三个 Claude">
+    <div class="inner">
+      <div class="kicker">第一部分</div>
+      <h1>三个 Claude，<br>一条协作光谱</h1>
+      <p class="lead muted">Claude 不是"一个聊天框"，而是从「想清楚」到「做出来」的一整条光谱。</p>
+    </div>
+    <aside class="notes"><div class="nh">演讲备注</div>核心隐喻：光谱。很多人只用过聊天框，不知道还有 Cowork 和 Code。这一部分先建立"哪件事用哪个"的心智模型。</aside>
+  </section>
+
+  <!-- 5 · SPECTRUM -->
+  <section class="slide" data-title="光谱：想 / 干 / 做">
+    <div class="inner">
+      <div class="kicker">一条光谱</div>
+      <h2>想清楚 → 一起干 → 做出来</h2>
+      <div class="spectrum">
+        <div class="sp chat"><div class="ic">💭</div><h3>Chat</h3><div class="role">想清楚 · 思考伙伴</div><p>对话式推理、写作、分析、学习。帮你把问题与决策<b>想明白</b>。</p><div class="arrow">→</div></div>
+        <div class="sp cowork"><div class="ic">🤝</div><h3>Cowork</h3><div class="role">一起干 · 人人可用</div><p>把多步骤知识工作<b>委派</b>给它，产出可直接用的文档/表格/报告。</p><div class="arrow">→</div></div>
+        <div class="sp code"><div class="ic">⚙️</div><h3>Code</h3><div class="role">做出来 · 工程级</div><p>读写整个代码仓库、跑测试、开 PR。把软件<b>真正做出来</b>。</p></div>
+      </div>
+      <div class="spbar"></div>
+      <div style="display:flex;justify-content:space-between;margin-top:16px;font-size:12.5px;color:var(--muted)">
+        <span>自主度低 · 你来回问</span><span>通用度高 · 面向所有职能</span><span>自主度高 · 自带工具链</span>
+      </div>
+    </div>
+    <aside class="notes"><div class="nh">演讲备注</div>从左到右：自主度递增、动手能力递增。Chat 是"陪你想"，Cowork 是"替你干（通用）"，Code 是"替你做（代码）"。三者是<b>接力</b>，不是三选一。本项目正是这条接力走完整。</aside>
+  </section>
+
+  <!-- 6 · COMPARE TABLE -->
+  <section class="slide" data-title="对比表">
+    <div class="inner">
+      <div class="kicker">一张表看懂</div>
+      <h2>Chat / Cowork / Code 对比</h2>
+      <table class="cmp">
+        <thead><tr><th></th><th class="c-chat">Claude Chat</th><th class="c-cowork">Claude Cowork</th><th class="c-code">Claude Code</th></tr></thead>
+        <tbody>
+          <tr><th>一句话</th><td>想清楚</td><td>一起干</td><td>做出来</td></tr>
+          <tr><th>形态</th><td>网页 / 桌面 / 手机</td><td>协作工作区（可后台）</td><td>终端 / IDE / 桌面 / <b>Web</b></td></tr>
+          <tr><th>交互</th><td>同步对话</td><td>委派任务 → 交付物</td><td>委派 → 读写代码 / 开 PR</td></tr>
+          <tr><th>输出</th><td>答案 · 草稿 · Artifact</td><td>文档 · 表格 · 报告</td><td>代码 · 测试 · 提交 · PR</td></tr>
+          <tr><th>适合谁</th><td>所有人</td><td>所有知识工作者</td><td>开发者 / 懂技术的人</td></tr>
+          <tr><th>本项目角色</th><td>想愿景 · 定决策</td><td>产出全景/运维/迁移文档</td><td><b>写出整个 app + 迁移</b></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <aside class="notes"><div class="nh">演讲备注</div>不用逐格念。重点三行：交互（同步问 vs 委派干活 vs 动仓库）、输出（话 vs 文件 vs 代码/PR）、适合谁。最后一行把听众拉回本项目。</aside>
+  </section>
+
+  <!-- 7 · HOW TO CHOOSE -->
+  <section class="slide" data-title="怎么选">
+    <div class="inner">
+      <div class="kicker">心智模型</div>
+      <h2>这件事，我该用哪个？</h2>
+      <div class="grid g3">
+        <div class="card"><div class="tag" style="color:var(--slate)">用 Chat</div><h3>只是想清楚一件事</h3><p>学一个概念、起一份草稿、做一次性分析、把决策吵明白。<br><span class="muted">→ 你来回问，它陪你想。</span></p></div>
+        <div class="card"><div class="tag" style="color:var(--green)">用 Cowork</div><h3>要多步干完一件知识活</h3><p>调研、整理、生成可交付的文档/表格/报告，而且<b>你不写代码</b>。<br><span class="muted">→ 把活交给它，验收产出物。</span></p></div>
+        <div class="card"><div class="tag">用 Code</div><h3>要动一个真实代码仓库</h3><p>改代码、跑测试、开 PR、修 bug、做迁移。<br><span class="muted">→ 它读懂仓库，自己动手。</span></p></div>
+      </div>
+      <div class="callout good"><b>口诀：</b>想清楚 → Chat；多步干完（非代码）→ Cowork；动代码 → Code。三者接力：<b>Chat 想 → Code/Cowork 做 → 回 Chat 复盘。</b></div>
+    </div>
+    <aside class="notes"><div class="nh">演讲备注</div>这是全场最实用的一页——大家以后真正会用到的就是这个判断。可以举个身边例子：写周报/整理调研→Cowork；查个 API 用法→Chat；改线上 bug→Code。</aside>
+  </section>
+
+  <!-- 8 · SECTION 2 -->
+  <section class="slide dark" data-title="第二部分 · Chat">
+    <div class="inner">
+      <div class="kicker">第二部分</div>
+      <h1>Claude Chat<br><span class="em">想清楚</span></h1>
+      <p class="lead muted">在写一行代码之前，先把产品与决策想明白。</p>
+    </div>
+    <aside class="notes"><div class="nh">演讲备注</div>过渡：大家最熟的就是 Chat，但很多人只把它当搜索引擎。这一段讲它真正的价值——当你的"思考伙伴 / 对手盘"。</aside>
+  </section>
+
+  <!-- 9 · CHAT CAPABILITIES -->
+  <section class="slide" data-title="Chat 能力">
+    <div class="inner">
+      <div class="kicker">Claude Chat</div>
+      <h2>不止聊天：它的几把利器</h2>
+      <div class="grid g2">
+        <div class="card"><h3>📚 超长上下文</h3><p>把一大段背景、规范、代码贴进去一起聊，它能通盘理解。</p></div>
+        <div class="card"><h3>🗂️ Projects 项目</h3><p>把持续用的背景资料、自定义指令、知识文件沉淀下来，多次对话复用同一基准。</p></div>
+        <div class="card"><h3>🧩 Artifacts 工件</h3><p>生成的代码/文档/小应用单独成块、<b>实时预览、边聊边改</b>。</p></div>
+        <div class="card"><h3>🔍 联网 + 文件/图片</h3><p>读 PDF、截图、表格，查最新资料 —— 不再受限于训练知识。</p></div>
+      </div>
+      <div class="callout">还有 <b>Extended Thinking（深度思考）</b>：复杂问题让它"多想一会儿"再回答，推理更稳。</div>
+    </div>
+    <aside class="notes"><div class="nh">演讲备注</div>重点推 Projects（团队复用背景）和 Artifacts（边聊边改文档/原型）。这两个最被低估。提一句：Artifacts 可以直接做一个能跑的小网页/小工具给非技术同事用。</aside>
+  </section>
+
+  <!-- 10 · CHAT IN PROJECT -->
+  <section class="slide" data-title="Chat 在本项目">
+    <div class="inner">
+      <div class="kicker">本项目 · 真实产物</div>
+      <h2>用 Chat 把产品「想清楚」</h2>
+      <p class="lead"><code>docs/VISION.md</code> 就是这种思考的结晶 —— 它是<b>指南针，不是功能清单</b>。</p>
+      <div class="grid g3">
+        <div class="card accent"><h3>重新定位</h3><p>从"英语背诵作业" → "全球、多端、可商业化的<b>全科练-测-评-考</b>平台"。</p></div>
+        <div class="card accent"><h3>提炼核心概念</h3><p>四种形态：<b>作业 / 训练 / 测评 / 考试</b> —— 一个抽象统一了整个产品。</p></div>
+        <div class="card accent"><h3>想清评分控制</h3><p>把"老师对 AI 的可控面"想成<b>结构化 rubric</b>；评分行为拆成 <b>3 个正交字段</b>。</p></div>
+      </div>
+      <div class="callout"><b>关键：</b>这些是<b>决策</b>，不是代码。先在 Chat 这层吵清楚、写下来，后面 Code 落地才不返工。</div>
+    </div>
+    <aside class="notes"><div class="nh">演讲备注</div>展示真实文件 VISION.md。强调"先想后做"的价值：四态、rubric、三字段这些抽象，是在动代码前想清楚的，所以 v2 迁移能两天搞定而不乱。决策吵在文档里很便宜，吵在代码里很贵。</aside>
+  </section>
+
+  <!-- 11 · CHAT TIPS -->
+  <section class="slide" data-title="Chat 技巧">
+    <div class="inner">
+      <div class="kicker">实战技巧</div>
+      <h2>把 Chat 用出深度</h2>
+      <ul>
+        <li><b>让它当对手盘</b>：「请挑战这个方案最可能崩的三个地方」。</li>
+        <li><b>先要结构，再要细节</b>：先让它给提纲/矩阵，你确认后再展开，避免一上来跑偏。</li>
+        <li><b>把约束写进去</b>：目标用户、边界、"暂不做"清单 —— 它会更聚焦（见 VISION §7）。</li>
+        <li><b>用 Projects 固化背景</b>：把愿景、术语表放进去，之后每次对话都在同一基准上。</li>
+        <li><b>决策要落文档</b>：对话结论 → 一段可提交的 Markdown，这就是给 Code 的"施工图"。</li>
+      </ul>
+    </div>
+    <aside class="notes"><div class="nh">演讲备注</div>最值钱的一条是"让它当对手盘"——别让 AI 只会附和你。第二值钱是"决策落文档"，它是连接 Chat 与 Code 的桥：Chat 的产出不该停在聊天记录里。</aside>
+  </section>
+
+  <!-- 12 · SECTION 3 -->
+  <section class="slide dark" data-title="第三部分 · Cowork">
+    <div class="inner">
+      <div class="kicker">第三部分</div>
+      <h1>Claude Cowork<br><span class="em">一起干</span></h1>
+      <p class="lead muted">把"会用工具、能多步自主"的智能体能力，带给每一个不写代码的人。</p>
+    </div>
+    <aside class="notes"><div class="nh">演讲备注</div>很多人没听过 Cowork。一句话定位：它是"面向所有职能的 Claude Code"——把 Code 那种自主多步、会用工具的能力，推广到法务/市场/运营/财务等所有知识工作。</aside>
+  </section>
+
+  <!-- 13 · COWORK WHAT -->
+  <section class="slide" data-title="Cowork 是什么">
+    <div class="inner">
+      <div class="kicker">Claude Cowork</div>
+      <h2>它是什么 · 与 Chat / Code 的边界</h2>
+      <div class="two">
+        <div>
+          <span class="label g">是什么</span>
+          <p style="font-size:16.5px;color:var(--ink-soft)">一个<b>协作工作区</b>：你委派一个多步骤任务，Claude 自己拆解、调研、处理，<b>产出真实交付物</b>（文档、表格、报告、幻灯片…），可以<b>在后台跑</b>，完成后回来交付。</p>
+        </div>
+        <div>
+          <span class="label g">边界</span>
+          <ul style="margin-top:4px">
+            <li>比 <b>Chat</b> 更能干活：Chat 一句我一句；Cowork <b>把活交给它、多步做完</b>。</li>
+            <li>比 <b>Code</b> 更通用：Code 面向代码仓库；Cowork 面向<b>任何职能</b>的知识工作。</li>
+          </ul>
+        </div>
+      </div>
+      <div class="callout good"><b>一句话：</b>Cowork = "替你把一件多步骤的知识活干完，并交出能直接用的成果"。</div>
+    </div>
+    <aside class="notes"><div class="nh">演讲备注</div>边界是关键。给个对比：同样"整理一份竞品分析"，Chat 是你不断追问拼出来；Cowork 是你说清楚要什么，它后台调研整理，交给你一份成稿。Code 则只在代码场景里干活。</aside>
+  </section>
+
+  <!-- 14 · COWORK FOR WHOM -->
+  <section class="slide" data-title="Cowork 能交付什么">
+    <div class="inner">
+      <div class="kicker">适合谁 · 交付什么</div>
+      <h2>人人可用的智能体协作</h2>
+      <div class="grid g2">
+        <div class="card"><h3>🎭 角色化技能</h3><p>按你的职能（法务 / 财务 / 市场 / 运营 / HR / 分析…）装上对应技能与插件。</p></div>
+        <div class="card"><h3>🔌 连接器 / 工具</h3><p>接上你的数据源与工具，让它在<b>你的真实资料</b>上干活，而不是凭空猜。</p></div>
+        <div class="card"><h3>⏳ 后台运行</h3><p>长任务可以交给它在后台跑，你去忙别的，回来验收。</p></div>
+        <div class="card"><h3>📄 真实产出物</h3><p>交付的是<b>可直接用的文件</b>（文档/表格/报告），不是一段聊天记录。</p></div>
+      </div>
+      <div class="callout"><b>适合人群：</b>所有<b>不写代码、但要批量/多步处理信息</b>的人 —— 这是把 AI 真正接进日常工作的入口。</div>
+    </div>
+    <aside class="notes"><div class="nh">演讲备注</div>强调"产出物"这个词——这是 Cowork 和 Chat 体验上最大的区别。让非技术同事意识到：你也能像工程师用 Code 那样，把一件复杂的活整段交给 Claude。</aside>
+  </section>
+
+  <!-- 15 · COWORK IN PROJECT -->
+  <section class="slide" data-title="Cowork 在本项目">
+    <div class="inner">
+      <div class="kicker">本项目 · 这类交付物</div>
+      <h2>"把混乱整理成可交付文档"</h2>
+      <p class="lead">本项目的这些<b>非代码交付物</b>，正是典型的 Cowork 式任务形态：</p>
+      <div class="grid g2" style="margin-top:18px">
+        <div class="card"><h3>PR-OVERVIEW · PR-DETAILED</h3><p>把 <b>227 个 PR</b> 按 0→14 阶段归纳成可读全景 + 逐个 PR 详评（近 10 万字）。</p></div>
+        <div class="card"><h3>OPERATIONS 运维手册</h3><p>环境变量全表、迁移回滚、定时任务、密钥轮换、排障、灾备 —— 一份 runbook。</p></div>
+        <div class="card"><h3>BACKLOG 待办队列</h3><p>把全项目审计整理成<b>预编号 PR 队列</b>（P1→P4，逐条可执行）。</p></div>
+        <div class="card"><h3>V2-MIGRATION 迁移蓝图</h3><p>保留 vs 改动表、6 个阶段、待定决策矩阵、风险清单。</p></div>
+      </div>
+      <div class="callout"><b>洞察：</b>"把一团乱整理成结构化、可执行、可交付的文档" —— Code 能在仓库里做，<b>Cowork 让不碰仓库的同事也能独立完成</b>。</div>
+    </div>
+    <aside class="notes"><div class="nh">演讲备注</div>这页把 Cowork 落到实处：这些文档在本项目里是用 Code 顺手产的，但它们本质是"信息整理+生成交付物"，恰是 Cowork 的主场。给非技术同事一个具体想象：你也能让 Claude 产出这种成稿。</aside>
+  </section>
+
+  <!-- 16 · SECTION 4 -->
+  <section class="slide dark" data-title="第四部分 · Code">
+    <div class="inner">
+      <div class="kicker">第四部分 · 重头戏</div>
+      <h1>Claude Code<br><span class="em">做出来</span></h1>
+      <p class="lead muted">面向软件工程的智能体 —— 本项目的 227 个 PR、整次架构迁移，都是它落地的。</p>
+    </div>
+    <aside class="notes"><div class="nh">演讲备注</div>这是全场技术含量最高的部分。即便听众不全是工程师，也让大家看到"AI 真正能动手做软件"长什么样，以及它靠什么纪律保证质量。</aside>
+  </section>
+
+  <!-- 17 · CODE FORMS -->
+  <section class="slide" data-title="Code 是什么 · 四形态">
+    <div class="inner">
+      <div class="kicker">Claude Code</div>
+      <h2>四种形态 · 一套智能体</h2>
+      <div class="grid g2">
+        <div class="card"><h3>⌨️ 终端 CLI</h3><p>在你本机命令行里，贴着你的项目干活。</p></div>
+        <div class="card"><h3>🧷 IDE 插件</h3><p>VS Code / JetBrains 内联，边写边改。</p></div>
+        <div class="card"><h3>🖥️ 桌面 App</h3><p>独立应用形态。</p></div>
+        <div class="card accent"><h3>🌐 Code on the Web <span class="big-num">←我们现在用的</span></h3><p><b>云端隔离环境</b>：仓库新鲜克隆、在指定分支开发、<b>自动开 Draft PR</b>、可订阅 PR 事件（CI/评审）自动跟进。</p></div>
+      </div>
+      <div class="callout warn"><b>Web 版的特点：</b>容器是临时的 —— 改动<b>必须 commit + push</b> 才留得住。本次分享的课件，就是它在云端生成、提交、开 PR 交付的。</div>
+    </div>
+    <aside class="notes"><div class="nh">演讲备注</div>突出 Web 版：零本地配置，浏览器里就能让 Claude 在云端动你的 GitHub 仓库、开 PR。这页可以现身说法——"你们现在看的这份 HTML 课件，就是 Code on the Web 在云端写好、push、开 draft PR 的"。</aside>
+  </section>
+
+  <!-- 18 · CODE CAPABILITIES -->
+  <section class="slide" data-title="Code 核心能力">
+    <div class="inner">
+      <div class="kicker">能力盘点</div>
+      <h2>它到底能做什么</h2>
+      <div class="grid g3">
+        <div class="card"><h3>读懂代码库</h3><p>自己搜文件、读上下文、定位问题，不用你喂路径。</p></div>
+        <div class="card"><h3>跨文件改动</h3><p>一次改一组相关文件，保持与周围代码同样的风格。</p></div>
+        <div class="card"><h3>跑命令/测试/构建</h3><p>tsc · lint · vitest · build，闭环自我验证。</p></div>
+        <div class="card"><h3>Git &amp; GitHub</h3><p>建分支、提交、开 PR、读评审、看 CI、回评论。</p></div>
+        <div class="card"><h3>子智能体 / 并行</h3><p>把大搜索、独立子任务分给多个 agent 同时跑。</p></div>
+        <div class="card"><h3>Skills · 命令 · Hooks · 工作流</h3><p>把团队约定与自动化固化成可复用能力。</p></div>
+      </div>
+    </div>
+    <aside class="notes"><div class="nh">演讲备注</div>关键词："闭环自我验证"——它改完会自己跑测试看对不对。还有"子智能体并行"和"工作流"，让它能做大规模审计/迁移。不用细讲每一项，让听众感受到"它有完整工具链，不只是写片段代码"。</aside>
+  </section>
+
+  <!-- 19 · CODE V1 TIMELINE -->
+  <section class="slide" data-title="Code 在本项目 · v1">
+    <div class="inner">
+      <div class="kicker">本项目 · v1 演进主线</div>
+      <h2>227 个 PR 是怎么长出来的</h2>
+      <div class="flow">阶段0  MVP 核心闭环（建班→发作业→学生录制→AI评阅→按班导出）
+阶段1  五段式重构：评分领域层 / 学练闭环 / AI先批只看例外 / 学情分析 / AI备课
+阶段2-4  质量审查 · 题库+逐句评分 · UI 精致度（暗色/骨架/a11y）
+阶段5  ★架构分层 action→domain→repo + zod 校验边界
+阶段6-7  安全修复 + 代码评审①–⑧ · 时区/上传/AI模型/<span class="k">BYOK</span>(AES-256-GCM)
+阶段8  题库分级 + <span class="g">三语 zh/en/es</span> + 2000 句中文回填
+阶段9  多环节作业（大特性，三段风险交付）
+阶段10 体验大潮：积分/趋势/薄弱点画像/防作弊/角色面板
+阶段12-14 结构化 Backlog · 两波全应用复审 · <span class="k">三层 E2E</span> + AI评分校准</div>
+      <div class="callout"><b>节奏：</b>每个 PR 小而聚焦，<b>build → push → 开 Draft PR → 人工合并</b>，单日峰值 60+。</div>
+    </div>
+    <aside class="notes"><div class="nh">演讲备注</div>不用逐阶段念。点三处：①阶段1"AI先批、只看例外"是产品差异化骨架；②阶段5架构分层是"为什么后面能一直快"的根；③阶段14补了 E2E 和可观测性，把早期短板收口。强调节奏：小步 + 人工合并。</aside>
+  </section>
+
+  <!-- 20 · CODE V2 MIGRATION -->
+  <section class="slide" data-title="Code 在本项目 · v2">
+    <div class="inner">
+      <div class="kicker">本项目 · v2 两天迁移</div>
+      <h2>两天换掉整个地基</h2>
+      <ul class="tl">
+        <li><span class="dt">06-22 02:41</span> · <span class="ph">Phase 0</span>数据层 D1(SQLite) → <b>Postgres</b>（57 文件）</li>
+        <li><span class="dt">06-22 03:00</span> · <span class="ph">Phase 1</span>运行时脱离 Cloudflare → 原生 Node（<b>-11078 / +6282 行</b>大换血）</li>
+        <li><span class="dt">06-22 03:54</span> · <span class="ph">Phase B</span>作业升级<b>四态</b> AssignmentMode（作业/训练/测评/考试）</li>
+        <li><span class="dt">06-22 04:45</span> · <span class="ph">Phase B</span>EXAM 防作弊深化：计时 · 随机化 · 安全交付</li>
+        <li><span class="dt">06-22 05:26</span> · <span class="ph">Phase 2</span>Fly.io staging 脚手架 + seed；修 IPv6 让健康检查连得上</li>
+        <li><span class="dt">06-23 05:36</span> · <span class="ph">加固</span>落地 3 个显式评分字段 <code>scored / autoGrade / finalizer</code></li>
+      </ul>
+      <div class="callout good">能两天换掉数据库 + 运行时还不乱，靠的是 v1 早已分好层（85–90% 代码原样保留）+ <code>V2-MIGRATION.md</code> 逐阶段施工图。</div>
+    </div>
+    <aside class="notes"><div class="nh">演讲备注</div>这页证明"前期纪律的复利"：因为 v1 把数据访问收在 repo 层、运行时耦合隔离在薄薄一层，所以 v2 换库换运行时只动那一层，85-90% 代码不动。这就是"先想清楚 + 分好层"的回报。</aside>
+  </section>
+
+  <!-- 21 · SECTION 5 -->
+  <section class="slide dark" data-title="第五部分 · 五条纪律">
+    <div class="inner">
+      <div class="kicker">第五部分 · 干货</div>
+      <h1>五条工程纪律</h1>
+      <p class="lead muted">速度不是来自"让 AI 乱写"，而是来自<span class="em">纪律</span>。这五条可直接复制到你的团队。</p>
+    </div>
+    <aside class="notes"><div class="nh">演讲备注</div>转折点：前面讲"能多快"，这里讲"为什么不塌"。这是听众最该带走的部分。每条都配一个本项目的真实做法。</aside>
+  </section>
+
+  <!-- 22 · DISCIPLINE 1 -->
+  <section class="slide" data-title="纪律一 · 文档先行">
+    <div class="inner">
+      <div class="kicker">纪律一</div>
+      <h2>📐 文档先行</h2>
+      <p class="lead">先写"指南针"和"施工图"，再让 Code 落地。</p>
+      <div class="grid g3">
+        <div class="card"><h3>VISION.md</h3><p>北极星愿景 + 已决策 —— 指南针，不是合同。</p></div>
+        <div class="card"><h3>V2-MIGRATION.md</h3><p>逐阶段施工图：目标 → 改动 → 验证 → 完成标准 → 风险。</p></div>
+        <div class="card"><h3>grading-fields-plan.md</h3><p>一次改动的实现契约：锁决策 / 字段模型 / 回填规则 / 皇冠测试 / out-of-scope。</p></div>
+      </div>
+      <div class="callout"><b>价值：</b>决策吵在文档里（便宜），而不是吵在代码里（贵）。文档也是给下一个 AI 会话的"交接说明"。</div>
+    </div>
+    <aside class="notes"><div class="nh">演讲备注</div>反直觉点：和 AI 干活更要写文档，不是更少。因为文档是你和 AI（以及下一个 AI 会话）之间的契约。grading-fields-plan.md 是个极好的例子——它把"这次改什么、不改什么、哪些测试不能动"写死了。</aside>
+  </section>
+
+  <!-- 23 · DISCIPLINE 2 -->
+  <section class="slide" data-title="纪律二 · 小步快跑">
+    <div class="inner">
+      <div class="kicker">纪律二</div>
+      <h2>🏃 小步快跑</h2>
+      <p class="lead"><b>build → push → 开 Draft PR → 人工合并</b>，每个 PR 小而聚焦、可复核、可回滚。</p>
+      <div class="two">
+        <div><span class="label">节奏</span><ul style="margin-top:4px">
+          <li>单日 60+ PR，靠的是"每个 PR 只做一件事"。</li>
+          <li>小 PR = 容易复核、容易回滚、容易定位问题。</li>
+        </ul></div>
+        <div><span class="label">高风险特性 · 三段交付</span><ul style="margin-top:4px">
+          <li>① 老数据<b>自动迁移</b></li>
+          <li>② 旧路径<b>逐字不变</b></li>
+          <li>③ 新功能<b>影响面隔离</b>（见多环节作业 #126–127）</li>
+        </ul></div>
+      </div>
+      <div class="callout good"><b>人始终在环上：</b>AI 开 Draft PR，<b>人来合并</b>。速度归 AI，决定权归人。</div>
+    </div>
+    <aside class="notes"><div class="nh">演讲备注</div>核心：Draft PR + 人工合并 = 人始终把关。别让 AI 直接推主干。小 PR 不只是工程美学，更是"出错时损失可控"。三段交付是处理高风险改动的通用套路。</aside>
+  </section>
+
+  <!-- 24 · DISCIPLINE 3 -->
+  <section class="slide" data-title="纪律三 · Skill/Lint 固化">
+    <div class="inner">
+      <div class="kicker">纪律三</div>
+      <h2>🔒 把约定固化成 Skill / Lint，让 AI 守规矩</h2>
+      <ul>
+        <li><b>架构分层写成 Skill</b>：每次动服务端代码，Claude 先读 <code>ARCHITECTURE.md</code> + Skill，照既有模式写，不自由发挥。</li>
+        <li><b>关键规则用 lint 硬约束</b>：禁止 action 直接碰 prisma；<code>no-console</code>（强制走结构化日志）。</li>
+        <li><b>多租户作用域只在一处</b>：<code>where: { …, schoolId: schoolId ?? -1 }</code> —— 越权拦截集中、可审计。</li>
+      </ul>
+      <pre class="code"><span class="c">// 分层：依赖方向只能自上而下</span>
+app/**      <span class="c">页面：渲染 + 只读聚合</span>
+actions/**  <span class="c">薄 action：鉴权→校验→委派→revalidate</span>
+lib/domain/ <span class="c">领域服务：业务编排（无 auth/i18n/Next）</span>
+lib/repo/** <span class="c">仓储：数据访问 + <span class="k">多租户作用域（唯一碰 prisma 处）</span></span></pre>
+      <div class="callout"><b>价值：</b>AI 的产出<b>可预测</b> —— 新人和新的 AI 会话都照同一套来。</div>
+    </div>
+    <aside class="notes"><div class="nh">演讲备注</div>这是和 AI 协作最重要的一条工程技巧：把"团队的规矩"变成机器可执行的约束（Skill 让它读、lint 让它过不了 CI）。否则每个 AI 会话都可能用不同风格。多租户 scope 集中一处，是安全与可审计的关键。</aside>
+  </section>
+
+  <!-- 25 · DISCIPLINE 4 -->
+  <section class="slide" data-title="纪律四 · 测试红线">
+    <div class="inner">
+      <div class="kicker">纪律四</div>
+      <h2>🧪 测试是红线</h2>
+      <div class="grid g3">
+        <div class="card"><div class="tag">数量</div><h3>337 个测试</h3><p>加固期 285→337（迁移前夕 347）。tsc / lint / vitest / build <b>全绿才推</b>。</p></div>
+        <div class="card"><div class="tag">分层</div><h3>三层 E2E</h3><p>领域级集成（真 SQLite）→ server action 端到端 → Playwright 真浏览器。</p></div>
+        <div class="card"><div class="tag">不变量</div><h3>皇冠测试清单</h3><p>"考试必复核""违规→FLAGGED"等核心不变量列出来；重构只换 setup、<b>不改断言</b>。</p></div>
+      </div>
+      <div class="callout"><b>为什么对 AI 尤其重要：</b>测试是 AI 改动的"安全网" —— 它改完自己跑，红了就知道破坏了什么。<b>没有测试，AI 的速度反而是风险。</b></div>
+    </div>
+    <aside class="notes"><div class="nh">演讲备注</div>金句："没有测试，AI 的速度反而是风险"。皇冠测试清单这个做法值得展开：把"绝对不能破坏的行为"固化成断言，重构时只允许改 setup 不许改断言——这样大改也敢做。</aside>
+  </section>
+
+  <!-- 26 · DISCIPLINE 5 -->
+  <section class="slide" data-title="纪律五 · 对抗复审">
+    <div class="inner">
+      <div class="kicker">纪律五</div>
+      <h2>🔎 对抗式自审</h2>
+      <ul>
+        <li><b>系统性复审</b>：代码评审 ①–⑧、两波全应用复审（安全 / a11y / 运维 / 性能 / 可观测性 / 测试）。</li>
+        <li><b>让 Claude 自己挑自己的毛病</b>：找 IDOR、找 N+1、找静默降级、找内存泄漏。</li>
+        <li><b>AI 评分校准</b>：把"老师改过的分"变成信号 —— AI 偏严/偏松/一致，按老师拆分揪异常。</li>
+      </ul>
+      <div class="callout good"><b>技巧：</b>换一个新会话、用"挑刺"的口吻让它复审自己刚写的代码 —— 它会发现初稿没发现的问题。<b>生成 ≠ 验证，要分开做。</b></div>
+    </div>
+    <aside class="notes"><div class="nh">演讲备注</div>核心思想："生成和验证要分开"。让 AI 写完，再让它（最好是新会话、带对抗口吻）回头审。本项目做了两波全应用复审，揪出了一批安全/性能问题。AI 评分校准是个高级例子：把人对 AI 的修正变成可观测信号。</aside>
+  </section>
+
+  <!-- 27 · THRILLER MOMENTS -->
+  <section class="slide" data-title="三个惊险瞬间">
+    <div class="inner">
+      <div class="kicker">诚实地讲</div>
+      <h2>三个翻车瞬间 —— AI 也会错</h2>
+      <div class="grid g3">
+        <div class="card"><div class="tag" style="color:var(--amber)">#9 平台限制</div><h3>D1 没有交互事务</h3><p>多班发布把插入包进 <code>$transaction</code>，拿不到自增 id → 发布失败。<b>教训：</b>踩过写进 Skill。</p></div>
+        <div class="card"><div class="tag" style="color:var(--red)">#130 最惊险</div><h3>编辑作业删光提交</h3><p>哪怕一字没改，<code>deleteMany</code>+级联 → <b>删光学生提交</b>。<b>教训：</b>测试+复审才拦得住。</p></div>
+        <div class="card"><div class="tag" style="color:var(--red)">#192 授权</div><h3>校内 IDOR</h3><p>"按 id"的读写只按校 scope，同校老师能枚举他人数据。<b>教训：</b>集中策略+回归测试。</p></div>
+      </div>
+      <div class="callout warn"><b>还有一类是<u>有意的取舍</u>（不是缺陷，都记了 tradeoff）：</b>原生 Queues/DO 不做（可验证性优先）、定时任务走 Actions cron（分钟级漂移可接受）、防作弊先做"够用的前端 + 服务端校验"。<b>会取舍并写下为什么，本身就是成熟工程。</b></div>
+    </div>
+    <aside class="notes"><div class="nh">演讲备注</div>这页建立信任——不吹 AI 完美。#130 最有画面感：编辑作业竟然删光所有学生提交，是级联删除的经典坑，靠测试和复审兜住。三个 bug 正好对应三条纪律的价值。最后强调"有意取舍"也要写下来，这是工程成熟度。</aside>
+  </section>
+
+  <!-- 28 · SECTION 6 -->
+  <section class="slide dark" data-title="第六部分 · 协作范式">
+    <div class="inner">
+      <div class="kicker">第六部分</div>
+      <h1>可复制的<br>「人 + Claude」范式</h1>
+      <p class="lead muted">把今天所有东西收成一张图、一句口诀。</p>
+    </div>
+    <aside class="notes"><div class="nh">演讲备注</div>收口部分。把 Chat/Cowork/Code + 五条纪律整合成一个可执行的工作流，让听众带走"明天就能用"的东西。</aside>
+  </section>
+
+  <!-- 29 · PARADIGM DIAGRAM -->
+  <section class="slide" data-title="协作范式图">
+    <div class="inner">
+      <div class="kicker">一张图</div>
+      <h2>人定方向，Claude 出力</h2>
+      <div class="flow">         ┌─────────────────────────────────────────────┐
+         │                <span class="k">人（你）</span>                      │
+         │   定方向 · 拍决策 · 把关合并 · 取舍 · 验收      │
+         └───────────────┬───────────────────────────────┘
+                         │
+   <span class="g">想清楚</span> ┌───────────────▼────────────┐  <span class="g">做出来</span> ┌──────────────────────┐
+   ──────▶│ Chat：愿景 / 决策 / 学习 / 草稿 │────────▶│ Code：改代码 / 测试 / PR │
+          └───────────────┬────────────┘         └──────────┬───────────┘
+                          │  一起干（非代码交付物）            │
+                          ▼                                   ▼
+          ┌────────────────────────────┐         ┌──────────────────────┐
+          │ Cowork：调研 / 整理 / 报告   │◀────────│ 对抗复审 + 文档/Skill 沉淀 │
+          └────────────────────────────┘         └──────────────────────┘</div>
+      <div class="callout good"><b>口诀：</b>Chat 想清楚 → Code/Cowork 做出来 → 对抗式复审 → 文档与 Skill 沉淀 → 人来把关合并。</div>
+    </div>
+    <aside class="notes"><div class="nh">演讲备注</div>念一遍口诀，让大家记住这个闭环。重点：人在最上方——定方向、把关、取舍。Claude 在三条边上出力。沉淀回到文档/Skill，喂给下一轮，形成复利。</aside>
+  </section>
+
+  <!-- 30 · GET STARTED BY ROLE -->
+  <section class="slide" data-title="按角色上手">
+    <div class="inner">
+      <div class="kicker">明天就能开始</div>
+      <h2>按角色，怎么上手</h2>
+      <div class="grid g2">
+        <div class="card"><h3>🧭 产品 / 业务</h3><p>用 <b>Chat</b> 把需求和决策吵清楚、写成一页 Markdown；用 <b>Cowork</b> 做调研、整理资料、生成可交付的报告与表格。</p></div>
+        <div class="card"><h3>📋 不写代码的同事</h3><p>从 <b>Cowork</b> 开始 —— 挑一个"重复、多步、要整理信息"的活整段交给它，验收产出物。</p></div>
+        <div class="card"><h3>👩‍💻 开发者</h3><p>用 <b>Claude Code（Web 版零配置）</b>：先让它读懂仓库，再从一个小 PR 开始；把约定写成 Skill + lint；测试当红线。</p></div>
+        <div class="card accent"><h3>✅ 所有人共同三件事</h3><p>① 先想清楚再让它做；② 小步、可回滚；③ 把好东西沉淀成文档 / Skill。</p></div>
+      </div>
+    </div>
+    <aside class="notes"><div class="nh">演讲备注</div>给每类人一个具体的第一步，降低上手门槛。最强调右下角那三件事——它们跨角色通用，是用好任何一个 Claude 的底层原则。鼓励大家这周就挑一件真实的活试一次。</aside>
+  </section>
+
+  <!-- 31 · CLOSING -->
+  <section class="slide dark" data-title="一句话结论">
+    <div class="inner">
+      <div class="kicker">结论</div>
+      <h1>速度来自 Claude，<br><span class="em">不塌</span>来自纪律。</h1>
+      <p class="lead">用 Claude 的正确姿势不是"让 AI 替你写"，而是 ——<br>
+      <b>你定方向与取舍，让 Chat 帮你想、Code/Cowork 帮你做，<br>再用五条纪律兜住质量。</b></p>
+      <div class="callout"><b>「你好！作业」就是证据：</b>6 天、两个仓库、一个完整产品 + 一次架构迁移。<br>配套：本目录 <code>分享材料.md</code>（讲稿）· git 历史 · <code>docs/</code> 全套文档。</div>
+      <p class="muted" style="margin-top:22px;font-size:14px">谢谢 · Q &amp; A　｜　翻页 ← → · 备注 N · 目录 O · 全屏 F · 打印成 PDF：Ctrl/Cmd+P</p>
+    </div>
+    <aside class="notes"><div class="nh">演讲备注</div>用金句收尾："速度来自 Claude，不塌来自纪律"。留时间 Q&A。可引导大家课后翻 分享材料.md 和 docs/ 里的真实文档，眼见为实。</aside>
+  </section>
+
+</div>
+
+<!-- notes panel -->
+<div id="notes"><div class="nh">演讲备注</div><div id="notes-body"></div></div>
+
+<!-- TOC overlay -->
+<div id="toc"><button class="close" onclick="toggleTOC()">✕</button><h2>目录 · 跳转</h2><div class="grid" id="toc-grid"></div></div>
+
+<!-- controls -->
+<div id="ctrl">
+  <button onclick="prev()" aria-label="上一页">‹</button>
+  <span id="counter"><b id="cur">1</b> / <span id="tot">31</span></span>
+  <button onclick="next()" aria-label="下一页">›</button>
+</div>
+<div class="hint" id="hint">← → 翻页 · N 备注 · O 目录 · F 全屏</div>
+
+<script>
+(function(){
+  var slides = Array.prototype.slice.call(document.querySelectorAll('.slide'));
+  var i = 0, N = slides.length;
+  var bar = document.getElementById('bar'), cur = document.getElementById('cur'), tot = document.getElementById('tot');
+  var notesBody = document.getElementById('notes-body');
+  tot.textContent = N;
+
+  function clamp(n){ return Math.max(0, Math.min(N-1, n)); }
+  function render(){
+    slides.forEach(function(s,k){ s.classList.toggle('active', k===i); });
+    cur.textContent = i+1;
+    bar.style.width = ((i+1)/N*100) + '%';
+    var note = slides[i].querySelector('.notes');
+    notesBody.innerHTML = note ? note.innerHTML.replace(/<div class="nh">.*?<\/div>/,'') : '<i>（本页无备注）</i>';
+    if (location.hash !== '#'+(i+1)) history.replaceState(null,'','#'+(i+1));
+    var tocBtns = document.querySelectorAll('#toc-grid button');
+    tocBtns.forEach(function(b,k){ b.style.outline = (k===i)?'2px solid #cc785c':'none'; });
+  }
+  function go(n){ i = clamp(n); render(); }
+  window.next = function(){ go(i+1); };
+  window.prev = function(){ go(i-1); };
+
+  // keyboard
+  document.addEventListener('keydown', function(e){
+    var k = e.key;
+    if (document.getElementById('toc').classList.contains('show') && k!=='o' && k!=='O' && k!=='Escape') return;
+    if (k==='ArrowRight'||k===' '||k==='PageDown'||k==='l'||k==='j'){ e.preventDefault(); next(); }
+    else if (k==='ArrowLeft'||k==='PageUp'||k==='h'||k==='k'){ e.preventDefault(); prev(); }
+    else if (k==='Home'){ go(0); }
+    else if (k==='End'){ go(N-1); }
+    else if (k==='n'||k==='N'){ document.body.classList.toggle('notes'); }
+    else if (k==='o'||k==='O'){ toggleTOC(); }
+    else if (k==='f'||k==='F'){ toggleFS(); }
+    else if (k==='Escape'){ document.getElementById('toc').classList.remove('show'); }
+  });
+
+  // touch swipe
+  var tx=0, ty=0;
+  document.addEventListener('touchstart', function(e){ tx=e.changedTouches[0].clientX; ty=e.changedTouches[0].clientY; }, {passive:true});
+  document.addEventListener('touchend', function(e){
+    var dx=e.changedTouches[0].clientX-tx, dy=e.changedTouches[0].clientY-ty;
+    if (Math.abs(dx)>55 && Math.abs(dx)>Math.abs(dy)){ dx<0 ? next() : prev(); }
+  }, {passive:true});
+
+  // fullscreen
+  window.toggleFS = function(){
+    if (!document.fullscreenElement){ (document.documentElement.requestFullscreen||function(){})( ); }
+    else { (document.exitFullscreen||function(){})(); }
+  };
+
+  // TOC
+  var grid = document.getElementById('toc-grid');
+  slides.forEach(function(s,k){
+    var b = document.createElement('button');
+    b.innerHTML = '<span class="tn">'+(k+1)+'</span>'+ (s.getAttribute('data-title')||('第 '+(k+1)+' 页'));
+    b.onclick = function(){ go(k); toggleTOC(); };
+    grid.appendChild(b);
+  });
+  window.toggleTOC = function(){ document.getElementById('toc').classList.toggle('show'); };
+
+  // hint auto-fade
+  setTimeout(function(){ var h=document.getElementById('hint'); if(h) h.classList.add('fade'); }, 4200);
+  document.addEventListener('mousemove', function(){
+    var h=document.getElementById('hint'); if(!h) return; h.classList.remove('fade');
+    clearTimeout(window.__ht); window.__ht=setTimeout(function(){ h.classList.add('fade'); }, 2600);
+  });
+
+  // init from hash
+  var m = (location.hash||'').match(/\d+/);
+  if (m){ i = clamp(parseInt(m[0],10)-1); }
+  render();
+})();
+</script>
+</body>
+</html>
